@@ -1,0 +1,222 @@
+[
+  {
+    "id": 1,
+    "topic": "工作场合",
+    "word": "resume",
+    "spoken": "résumé",
+    "ipa": "/ˈrɛzəmeɪ/",
+    "sourceIpa": "/ˈrezəmeɪ/",
+    "meaning": "n. 简历",
+    "definition": "a document listing your education, work experience and skills",
+    "example": "In the conversation, the applicant asked if she should attach her resume to the email application."
+  },
+  {
+    "id": 2,
+    "topic": "工作场合",
+    "word": "interview",
+    "spoken": "interview",
+    "ipa": "/ˈɪntərvjuː/",
+    "sourceIpa": "/ˈɪntəvjuː/",
+    "meaning": "n. & v. 面试",
+    "definition": "a meeting to discuss a job candidate's suitability; to hold such a meeting",
+    "example": "The manager mentioned that the second-round interview will be conducted by the department director."
+  },
+  {
+    "id": 3,
+    "topic": "工作场合",
+    "word": "recruit",
+    "spoken": "recruit",
+    "ipa": "/rɪˈkruːt/",
+    "sourceIpa": "/rɪˈkruːt/",
+    "meaning": "v. 招聘；招募",
+    "definition": "to find and hire people for a job or organization",
+    "example": "The company is recruiting new employees to expand its overseas marketing team, as stated in the lecture."
+  },
+  {
+    "id": 4,
+    "topic": "工作场合",
+    "word": "promote",
+    "spoken": "promote",
+    "ipa": "/prəˈmoʊt/",
+    "sourceIpa": "/prəˈməʊt/",
+    "meaning": "v. 晋升；推广",
+    "definition": "to advance someone to a higher position; to advertise a product",
+    "example": "The employee was promoted to team leader after she successfully completed the key project."
+  },
+  {
+    "id": 5,
+    "topic": "工作场合",
+    "word": "resign",
+    "spoken": "resign",
+    "ipa": "/rɪˈzaɪn/",
+    "sourceIpa": "/rɪˈzaɪn/",
+    "meaning": "v. 辞职",
+    "definition": "to formally leave a job",
+    "example": "In the dialogue, the secretary said she would resign because she had accepted a better job offer."
+  },
+  {
+    "id": 6,
+    "topic": "工作场合",
+    "word": "salary",
+    "spoken": "salary",
+    "ipa": "/ˈsæləri/",
+    "sourceIpa": "/ˈsæləri/",
+    "meaning": "n. 薪水",
+    "definition": "fixed regular payment for professional or office work",
+    "example": "The job advertisement specifies that the annual salary ranges from sixty thousand to eighty thousand dollars."
+  },
+  {
+    "id": 7,
+    "topic": "工作场合",
+    "word": "bonus",
+    "spoken": "bonus",
+    "ipa": "/ˈboʊnəs/",
+    "sourceIpa": "/ˈbəʊnəs/",
+    "meaning": "n. 奖金；红利",
+    "definition": "extra money given for good performance or on special occasions",
+    "example": "The CEO announced that all staff would receive a year-end bonus based on the company's profits."
+  },
+  {
+    "id": 8,
+    "topic": "工作场合",
+    "word": "commission",
+    "spoken": "commission",
+    "ipa": "/kəˈmɪʃən/",
+    "sourceIpa": "/kəˈmɪʃn/",
+    "meaning": "n. 佣金",
+    "definition": "money paid to an employee for selling goods or services",
+    "example": "The sales representative earns a five percent commission on every product she sells."
+  },
+  {
+    "id": 9,
+    "topic": "工作场合",
+    "word": "overtime",
+    "spoken": "overtime",
+    "ipa": "/ˈoʊvərtaɪm/",
+    "sourceIpa": "/ˈəʊvətaɪm/",
+    "meaning": "n. & adj. 加班（的）",
+    "definition": "time worked beyond regular hours; relating to extra work hours",
+    "example": "The employee complained that he had to work overtime every weekend without extra pay."
+  },
+  {
+    "id": 10,
+    "topic": "工作场合",
+    "word": "vacation",
+    "spoken": "vacation",
+    "ipa": "/veɪˈkeɪʃən/",
+    "sourceIpa": "/veɪˈkeɪʃn/",
+    "meaning": "n. 假期",
+    "definition": "a period of time when one does not work and can relax",
+    "example": "The company policy allows employees to take twenty days of paid vacation each year."
+  },
+  {
+    "id": 11,
+    "topic": "工作场合",
+    "word": "leave",
+    "spoken": "leave",
+    "ipa": "/liːv/",
+    "sourceIpa": "/liːv/",
+    "meaning": "n. 休假",
+    "definition": "permission to be absent from work or duty",
+    "example": "The employee applied for two weeks of sick leave after she was diagnosed with the flu."
+  },
+  {
+    "id": 12,
+    "topic": "工作场合",
+    "word": "pension",
+    "spoken": "pension",
+    "ipa": "/ˈpɛnʃən/",
+    "sourceIpa": "/ˈpenʃn/",
+    "meaning": "n. 退休金",
+    "definition": "money paid regularly to retired people",
+    "example": "The lecture explained that the pension system varies significantly between different countries."
+  },
+  {
+    "id": 13,
+    "topic": "工作场合",
+    "word": "contract",
+    "spoken": "contract",
+    "ipa": "/ˈkɑːntrækt/",
+    "sourceIpa": "/ˈkɒntrækt/",
+    "meaning": "n. 合同",
+    "definition": "a legal agreement between two or more parties",
+    "example": "Before signing the employment contract, the candidate asked about the benefits package."
+  },
+  {
+    "id": 14,
+    "topic": "工作场合",
+    "word": "deadline",
+    "spoken": "deadline",
+    "ipa": "/ˈdɛdlaɪn/",
+    "sourceIpa": "/ˈdedlaɪn/",
+    "meaning": "n. 截止日期",
+    "definition": "the latest time by which something must be done",
+    "example": "The team leader reminded everyone that the project deadline is next Friday."
+  },
+  {
+    "id": 15,
+    "topic": "工作场合",
+    "word": "project",
+    "spoken": "project",
+    "ipa": "/ˈprɑːdʒɛkt/",
+    "sourceIpa": "/ˈprɒdʒekt/",
+    "meaning": "n. 项目",
+    "definition": "a planned piece of work with a specific goal",
+    "example": "The company invested a lot of money in the new research project on renewable energy."
+  },
+  {
+    "id": 16,
+    "topic": "工作场合",
+    "word": "collaborate",
+    "spoken": "collaborate",
+    "ipa": "/kəˈlæbəreɪt/",
+    "sourceIpa": "/kəˈlæbəreɪt/",
+    "meaning": "v. 合作",
+    "definition": "to work together with others to achieve a common goal",
+    "example": "The two departments need to collaborate closely to finish the project on time."
+  },
+  {
+    "id": 17,
+    "topic": "工作场合",
+    "word": "teamwork",
+    "spoken": "teamwork",
+    "ipa": "/ˈtiːmwɜːrk/",
+    "sourceIpa": "/ˈtiːmwɜːk/",
+    "meaning": "n. 团队合作",
+    "definition": "the combined effort of a group to achieve a goal",
+    "example": "The manager emphasized that teamwork is crucial for the success of the project."
+  },
+  {
+    "id": 18,
+    "topic": "工作场合",
+    "word": "meeting",
+    "spoken": "meeting",
+    "ipa": "/ˈmiːtɪŋ/",
+    "sourceIpa": "/ˈmiːtɪŋ/",
+    "meaning": "n. 会议",
+    "definition": "a gathering of people to discuss business or other matters",
+    "example": "The weekly team meeting will be held in the conference room at ten a.m. tomorrow."
+  },
+  {
+    "id": 19,
+    "topic": "工作场合",
+    "word": "conference",
+    "spoken": "conference",
+    "ipa": "/ˈkɑːnfərəns/",
+    "sourceIpa": "/ˈkɒnfərəns/",
+    "meaning": "n. 会议；研讨会",
+    "definition": "a large formal meeting to discuss a specific topic",
+    "example": "The professor will attend an international conference on environmental science next month."
+  },
+  {
+    "id": 20,
+    "topic": "工作场合",
+    "word": "presentation",
+    "spoken": "presentation",
+    "ipa": "/ˌprɛzənˈteɪʃən/",
+    "sourceIpa": "/ˌpreznˈteɪʃn/",
+    "meaning": "n. 演示；报告",
+    "definition": "the act of showing or explaining something to an audience",
+    "example": "The employee will give a presentation on the new product design at the meeting."
+  }
+]
