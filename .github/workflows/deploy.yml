@@ -16,28 +16,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # 代码校验独立成一个 job，不依赖 Pages 是否已启用。
+  # 否则仓库还没打开 Pages 开关时，configure-pages 会先失败，
+  # lint 与测试根本没机会跑，推送等于完全没有 CI 信号。
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - run: npm run lint
+      # npm test = tsc --noEmit && vite build && vitest run
+      - run: npm test
 
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
       - run: npm ci
 
+      # 首次运行前需要仓库管理员在 Settings → Pages 把 Source 设为
+      # GitHub Actions，否则这一步会报 "Get Pages site failed"。
+      # enablement 参数要求非 GITHUB_TOKEN 的令牌，绕不过去。
       - name: Configure Pages
         id: pages
         uses: actions/configure-pages@v6
 
-      - run: npm run lint
-
-      # npm test = tsc --noEmit && vite build && vitest run
-      # 测试放在构建产物之后跑，红灯即阻断部署，发不出坏版本
-      - name: Build and test
-        run: npm test
+      # 用 Pages 报告的 base_path 构建，接自定义域名时无需改代码
+      - name: Build site
+        run: npm run build
         env:
           APP_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
 
