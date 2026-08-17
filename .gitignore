@@ -39,3 +39,7 @@ yarn-error.log*
 /.tmp/
 /outputs/
 /work/
+
+# python
+__pycache__/
+*.pyc
