@@ -194,3 +194,56 @@ button { color: inherit; }
   .next-button { align-self: flex-start; }
   .keyboard-help { display: none; }
 }
+
+/* ---- 词库抽屉：话题 / 统计筛选与排序 ---- */
+.filter-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+.filter-label { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .06em; margin-right: 2px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 1px solid rgba(24,51,46,.14); border-radius: 999px; background: rgba(255,255,255,.55); color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer; }
+.chip i { font-style: normal; opacity: .55; font-size: 10px; }
+.chip.active { border-color: var(--ink); background: var(--ink); color: var(--white); }
+.chip.active i { opacity: .8; color: #9fd0bd; }
+.library-count { margin: 4px 0 10px; color: var(--muted); font-size: 11px; }
+.library-count strong { color: var(--ink); font-size: 13px; }
+.library-empty { padding: 24px 4px; color: var(--muted); font-size: 12px; }
+
+/* 800 行不做窗口化，靠 content-visibility 让浏览器跳过视口外行的布局与绘制 */
+.word-list > button { grid-template-columns: 34px 1fr auto auto; content-visibility: auto; contain-intrinsic-size: auto 52px; }
+.stat-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: rgba(24,51,46,.06); color: var(--muted); font: 700 10px/1.4 monospace; white-space: nowrap; }
+.stat-badge i { font-style: normal; font-family: Arial, sans-serif; }
+.stat-badge.strong { background: #e7f5ed; color: #2b7d5c; }
+.stat-badge.fair { background: #fdf1dd; color: #a3711b; }
+.stat-badge.weak { background: #fdeae4; color: #bf4d30; }
+.stat-badge.untested { background: rgba(24,51,46,.05); color: #8c9995; }
+
+/* ---- 控制条：把当前单词直接摆出来，光有编号在 800 词下找不到东西 ---- */
+.current-word { margin-top: 10px; width: 100%; display: block; padding: 8px 10px; border: 1px solid rgba(24,51,46,.12); border-radius: 10px; background: rgba(255,255,255,.5); text-align: left; cursor: pointer; }
+.current-word b { display: block; font-family: Georgia, serif; font-size: 15px; letter-spacing: -.01em; }
+.current-word small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+
+/* ---- 答案面板：逐词 diff 与单词统计 ---- */
+.word-stat { margin-top: 6px !important; color: var(--muted) !important; font: 700 11px monospace !important; }
+.sentence-diff { display: block; }
+.sentence-diff .tok { border-radius: 4px; padding: 0 1px; }
+.sentence-diff .tok.wrong { background: #fdeae4; color: #bf4d30; text-decoration: line-through; }
+.sentence-diff .tok.missing { background: #fdf1dd; color: #a3711b; }
+.sentence-diff .tok.extra { color: #8c9995; text-decoration: line-through; }
+.sentence-diff small { display: block; margin-top: 8px; color: var(--muted); font: 700 11px Arial, sans-serif; }
+
+.answer-form.sentence { width: min(560px, calc(100% - 50px)); align-items: stretch; }
+.answer-form.sentence textarea { min-width: 0; flex: 1; padding: 8px 12px; border: 0; outline: 0; background: transparent; color: var(--ink); font: 14px/1.45 Arial, "Microsoft YaHei", sans-serif; resize: none; }
+
+/* ---- 设置面板：数据导出 / 导入 ---- */
+.settings-panel { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.data-group > div { gap: 5px; }
+.io-message { display: block; margin-top: 7px; color: var(--muted); font-size: 10px; }
+.compact-check:disabled { opacity: .4; cursor: not-allowed; }
+
+/* 19 个话题的侧栏需要能滚动 */
+.topic-nav { margin-top: 30px; max-height: 46vh; overflow-y: auto; padding-right: 4px; }
+.topic-item { padding: 10px 12px; }
+.topic-item span:nth-child(2) { font-size: 13px; }
+
+@media (max-width: 900px) {
+  .topic-nav { display: none; }
+  .current-word { margin-top: 8px; }
+}

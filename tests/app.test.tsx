@@ -29,6 +29,8 @@ beforeEach(() => {
   vi.spyOn(window.HTMLMediaElement.prototype, "pause").mockImplementation(
     () => undefined,
   );
+  // jsdom 没有实现 scrollIntoView
+  window.HTMLElement.prototype.scrollIntoView = () => undefined;
 });
 
 afterEach(() => {
@@ -60,32 +62,110 @@ describe("App boot", () => {
   });
 });
 
+async function answerWith(text: string) {
+  const user = userEvent.setup();
+  render(<App />);
+  await waitFor(() => expect(screen.getByLabelText("开始听写")).toBeTruthy());
+  await user.type(screen.getByLabelText("听写答案"), text);
+  await user.click(screen.getByRole("button", { name: "检查" }));
+  return user;
+}
+
+/** 答案面板是揭晓区，控制条上的当前词展示不算。 */
+function answerPanel() {
+  const heading = document.querySelector(".answer-word h3");
+  if (!heading) throw new Error("answer panel is not revealed");
+  return heading.textContent;
+}
+
+function storedStats() {
+  return JSON.parse(localStorage.getItem("toefl-dictation-stats-v1") ?? "{}").items ?? {};
+}
+
 describe("answer checking", () => {
-  it("reveals the entry and flags it weak when the spelling is wrong", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    await waitFor(() => expect(screen.getByLabelText("开始听写")).toBeTruthy());
-
-    const input = screen.getByLabelText("听写答案");
-    await user.type(input, "definitely-not-the-word");
-    await user.click(screen.getByRole("button", { name: "检查" }));
-
-    await waitFor(() => {
-      expect(screen.getByText(vocabulary[0].word)).toBeTruthy();
-    });
+  it("reveals the entry when the spelling is wrong", async () => {
+    await answerWith("definitely-not-the-word");
+    await waitFor(() => expect(answerPanel()).toBe(vocabulary[0].word));
+    expect(document.querySelector(".answer-form.incorrect")).not.toBeNull();
   });
 
   it("accepts the correct spelling", async () => {
+    await answerWith(vocabulary[0].word);
+    await waitFor(() => expect(answerPanel()).toBe(vocabulary[0].word));
+    expect(document.querySelector(".answer-form.correct")).not.toBeNull();
+  });
+
+  it("records one incorrect attempt against the right word", async () => {
+    await answerWith("definitely-not-the-word");
+    await waitFor(() => expect(storedStats()["1"]).toBeDefined());
+    expect(storedStats()["1"].w).toEqual({ c: 0, i: 1 });
+  });
+
+  it("records one correct attempt", async () => {
+    await answerWith(vocabulary[0].word);
+    await waitFor(() => expect(storedStats()["1"]).toBeDefined());
+    expect(storedStats()["1"].w).toEqual({ c: 1, i: 0 });
+  });
+
+  it("does not inflate the counter when 检查 is pressed repeatedly", async () => {
+    // 每次访问只计首次提交，否则连点三下会把计数翻三倍
+    const user = await answerWith(vocabulary[0].word);
+    await waitFor(() => expect(storedStats()["1"]).toBeDefined());
+    await user.click(screen.getByRole("button", { name: "检查" }));
+    await user.click(screen.getByRole("button", { name: "检查" }));
+    await waitFor(() => expect(storedStats()["1"].w).toEqual({ c: 1, i: 0 }));
+  });
+
+  it("leaves the star list alone on a wrong answer", async () => {
+    // 星标改为纯手动收藏，答错只进自动错词统计
+    await answerWith("definitely-not-the-word");
+    await waitFor(() => expect(storedStats()["1"]).toBeDefined());
+    const state = JSON.parse(localStorage.getItem("toefl-dictation-state-v2") ?? "{}");
+    expect(state.weakIds ?? []).toEqual([]);
+  });
+});
+
+describe("word picker", () => {
+  it("shows the word itself, not just the number", async () => {
     const user = userEvent.setup();
     render(<App />);
     await waitFor(() => expect(screen.getByLabelText("开始听写")).toBeTruthy());
 
-    const input = screen.getByLabelText("听写答案");
-    await user.type(input, vocabulary[0].word);
-    await user.click(screen.getByRole("button", { name: "检查" }));
+    await user.click(screen.getByRole("button", { name: /词库/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(vocabulary[0].word);
+    expect(dialog.textContent).toContain(vocabulary[0].meaning);
+  });
+
+  it("finds a word by its spelling", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("开始听写")).toBeTruthy());
+
+    await user.click(screen.getByRole("button", { name: /词库/ }));
+    const target = vocabulary.find((entry: { word: string }) => entry.word === "geology")!;
+    await user.type(screen.getByLabelText("搜索词库"), "geology");
 
     await waitFor(() => {
-      expect(screen.getByText(vocabulary[0].meaning)).toBeTruthy();
+      const rows = document.querySelectorAll(".word-list > button");
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows[0].textContent).toContain(target.word);
+    });
+  });
+
+  it("jumps to the picked word", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("开始听写")).toBeTruthy());
+
+    await user.click(screen.getByRole("button", { name: /词库/ }));
+    await user.type(screen.getByLabelText("搜索词库"), "geology");
+    await waitFor(() => expect(document.querySelector(".word-list > button")).not.toBeNull());
+    await user.click(document.querySelector(".word-list > button") as HTMLElement);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.querySelector(".current-word b")?.textContent).toBe("geology");
     });
   });
 });
