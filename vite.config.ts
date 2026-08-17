@@ -1,59 +1,24 @@
-import { sites } from "@openai/sites-vite-plugin";
-import vinext from "vinext";
-import { defineConfig } from "vite";
-import hostingConfig from "./.openai/hosting.json";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
 
-const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
-  "00000000-0000-4000-8000-000000000000";
+// GitHub Pages 把项目站点发布在 /<repo>/ 下。CI 会用 actions/configure-pages
+// 报告的 base_path 覆盖这个默认值，因此将来换成自定义域名（base 变成 "/"）
+// 不需要改任何代码。
+//
+// 变量名刻意不用 VITE_ 前缀：那样会被一并注入到客户端代码里，而这里只希望
+// 它影响构建配置。
+const base = process.env.APP_BASE_PATH ?? "/toefl-dictation/";
 
-const { d1, r2 } = hostingConfig;
-
-// macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
-const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
-
-const localBindingConfig = {
-  main: "./worker/index.ts",
-  compatibility_flags: ["nodejs_compat"],
-  d1_databases: d1
-    ? [
-        {
-          binding: d1,
-          database_name: "site-creator-d1",
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
-        },
-      ]
-    : [],
-  r2_buckets: r2
-    ? [
-        {
-          binding: r2,
-          bucket_name: "site-creator-r2",
-        },
-      ]
-    : [],
-};
-
-export default defineConfig(async () => {
-  // Keep Wrangler and Miniflare state project-local. These are non-secret tool
-  // settings; application environment belongs in ignored `.env*` files.
-  process.env.WRANGLER_WRITE_LOGS ??= "false";
-  process.env.WRANGLER_LOG_PATH ??= ".wrangler/logs";
-  process.env.MINIFLARE_REGISTRY_PATH ??= ".wrangler/registry";
-
-  // Wrangler snapshots its log path while the Cloudflare plugin is imported.
-  const { cloudflare } = await import("@cloudflare/vite-plugin");
-
-  return {
-    server: isCodexSeatbeltSandbox
-      ? { watch: { useFsEvents: false, usePolling: true } }
-      : undefined,
-    plugins: [
-      vinext(),
-      sites(),
-      cloudflare({
-        viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
-        config: localBindingConfig,
-      }),
-    ],
-  };
+export default defineConfig({
+  base,
+  plugins: [react()],
+  build: {
+    outDir: "dist",
+  },
+  test: {
+    // 默认跑在 node 下；需要 DOM 的用例在文件顶部用
+    // `// @vitest-environment jsdom` 单独声明。
+    environment: "node",
+    include: ["tests/**/*.test.{ts,tsx}"],
+  },
 });

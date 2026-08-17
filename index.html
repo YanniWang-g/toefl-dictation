@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- 必须显式声明: 缺了它手机会按 980px 虚拟视口渲染, globals.css 里
+         900px / 560px 的响应式断点永远不触发, 手机布局直接失效 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="%BASE_URL%favicon.svg" />
+    <title>声词 · TOEFL 听写练习</title>
+    <meta name="description" content="从任意单词开始，按自己的节奏练习 TOEFL 高频词听写。" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
