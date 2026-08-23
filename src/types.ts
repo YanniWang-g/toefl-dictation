@@ -10,6 +10,12 @@ export type WordEntry = {
   example: string;
 };
 
+/**
+ * 主活动模式。听写是考，学习是看和听。
+ * 与「练习范围」正交：两种模式共用同一套话题与统计筛选。
+ */
+export type Activity = "dictation" | "study";
+
 /** 遍历顺序。与「练习范围」正交：顺序管怎么走，范围管走哪些。 */
 export type Order = "sequential" | "random";
 
@@ -32,8 +38,15 @@ export type Phase =
   | "example"
   | "sentenceWrite"
   | "sentencePause"
+  // 学习模式：朗读单词、朗读例句、看完等待推进
+  | "studyWord"
+  | "studyExample"
+  | "studyPause"
   | "complete"
   | "error";
+
+/** 音频片段类型，用于「再听一次」时知道该重放哪一段。 */
+export type ClipKind = "word" | "example";
 
 export type Counter = { c: number; i: number };
 

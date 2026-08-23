@@ -247,3 +247,33 @@ button { color: inherit; }
   .topic-nav { display: none; }
   .current-word { margin-top: 8px; }
 }
+
+/* ---- 听写 / 学习 模式切换 ---- */
+.activity-tabs { margin-top: 22px; display: flex; gap: 8px; }
+.activity-tabs button { flex: 1; padding: 13px 16px; border: 1px solid rgba(24,51,46,.14); border-radius: 14px; background: rgba(255,253,248,.65); color: var(--muted); text-align: left; cursor: pointer; font-size: 15px; font-weight: 800; }
+.activity-tabs button small { display: block; margin-top: 4px; font-size: 10px; font-weight: 700; opacity: .75; }
+.activity-tabs button.active { border-color: var(--ink); background: var(--ink); color: var(--white); }
+.activity-tabs button.active small { color: #9fd0bd; opacity: 1; }
+
+/* ---- 学习模式：卡片上的重听 / 下一个 ---- */
+.study-controls { position: absolute; left: 50%; bottom: 30px; z-index: 3; width: min(430px, calc(100% - 50px)); transform: translateX(-50%); display: flex; gap: 8px; }
+.study-controls button { flex: 1; padding: 12px 14px; border: 1px solid rgba(24,51,46,.15); border-radius: 12px; background: #f4f1e9; color: var(--ink); font-size: 13px; font-weight: 800; cursor: pointer; }
+.study-controls button small { margin-left: 6px; padding: 2px 6px; border-radius: 5px; background: rgba(24,51,46,.1); font-size: 9px; font-weight: 700; }
+.study-controls .replay-button:disabled { opacity: .45; cursor: not-allowed; }
+.study-controls .advance-button { background: var(--ink); color: var(--white); border-color: var(--ink); }
+
+/* 学习模式的答案区常驻展开，单词区与例句区可点重听 */
+.answer-panel.study { align-items: flex-start; padding: 24px 6px; }
+.replayable { position: relative; border-radius: 12px; padding: 10px 12px; cursor: pointer; transition: background .15s; }
+.replayable:hover, .replayable:focus-visible { background: rgba(24,51,46,.05); outline: none; }
+.replayable::after { content: "↺"; position: absolute; top: 8px; right: 10px; color: #b3bdb9; font-size: 12px; }
+
+/* 正在朗读的那一段高亮，眼睛跟得上耳朵 */
+.answer-panel.phase-studyWord .answer-word { background: #eef7f2; box-shadow: inset 0 0 0 1px rgba(43,139,100,.25); }
+.answer-panel.phase-studyExample .answer-details { background: #eef7f2; box-shadow: inset 0 0 0 1px rgba(43,139,100,.25); }
+
+@media (max-width: 900px) {
+  .activity-tabs { margin-top: 16px; }
+  .activity-tabs button { padding: 11px 13px; font-size: 14px; }
+  .study-controls { width: calc(100% - 32px); }
+}

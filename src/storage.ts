@@ -1,5 +1,6 @@
 import { TOTAL_WORDS } from "./topics";
 import type {
+  Activity,
   Order,
   RangeFilter,
   SentenceMode,
@@ -19,6 +20,7 @@ export const STATS_KEY = "toefl-dictation-stats-v1";
  */
 export type PersistedState = {
   version: 2;
+  activity: Activity;
   currentId: number;
   weakIds: number[];
   visitedIds: number[];
@@ -32,10 +34,14 @@ export type PersistedState = {
   sentenceMode: SentenceMode;
   sentencePass: number;
   waitForAnswer: boolean;
+  studyAutoAdvance: boolean;
+  studyPauseSeconds: number;
 };
 
 export const DEFAULT_STATE: PersistedState = {
   version: 2,
+  // 默认仍是听写，老用户升级后打开毫无变化
+  activity: "dictation",
   currentId: 1,
   weakIds: [],
   visitedIds: [],
@@ -51,6 +57,8 @@ export const DEFAULT_STATE: PersistedState = {
   // 未作答按错误计入，所以默认等用户提交后再继续，避免通听一遍就把
   // 正确率刷成 0。想纯听力过一遍时可以在设置里关掉。
   waitForAnswer: true,
+  studyAutoAdvance: true,
+  studyPauseSeconds: 2,
 };
 
 type LegacyState = {
@@ -102,6 +110,8 @@ export function readPersistedState(): PersistedState {
     return {
       ...DEFAULT_STATE,
       ...stored,
+      // 值域收窄，避免被改坏的存档把界面卡在一个不存在的模式上
+      activity: stored.activity === "study" ? "study" : "dictation",
       currentId: clampId(stored.currentId),
       weakIds: numberArray(stored.weakIds),
       visitedIds: numberArray(stored.visitedIds),
