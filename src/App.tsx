@@ -24,6 +24,8 @@ import {
 } from "./storage";
 import { TOPICS, TOTAL_WORDS, topicOfId } from "./topics";
 import type {
+  Activity,
+  ClipKind,
   Order,
   Phase,
   RangeFilter,
@@ -51,6 +53,9 @@ const phaseLabels: Record<Phase, string> = {
   example: "正在播放托福例句",
   sentenceWrite: "请写下你听到的整句",
   sentencePause: "回想例句中的语境",
+  studyWord: "正在朗读单词",
+  studyExample: "正在朗读例句",
+  studyPause: "看完后继续",
   complete: "本轮已完成",
   error: "暂时无法开始，请检查筛选条件或重试音频",
 };
@@ -75,6 +80,13 @@ export default function App() {
   );
   const [sentencePass, setSentencePass] = useState(DEFAULT_STATE.sentencePass);
   const [waitForAnswer, setWaitForAnswer] = useState(DEFAULT_STATE.waitForAnswer);
+  const [activity, setActivity] = useState<Activity>(DEFAULT_STATE.activity);
+  const [studyAutoAdvance, setStudyAutoAdvance] = useState(
+    DEFAULT_STATE.studyAutoAdvance,
+  );
+  const [studyPauseSeconds, setStudyPauseSeconds] = useState(
+    DEFAULT_STATE.studyPauseSeconds,
+  );
   const [isPlaying, setIsPlaying] = useState(false);
   const [phase, setPhase] = useState<Phase>("ready");
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -99,6 +111,14 @@ export default function App() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const sentenceInputRef = useRef<HTMLTextAreaElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  // 「再听一次」用：记住最后播过哪一段，以及停顿期间独立播放的那个元素
+  const lastClipRef = useRef<ClipKind | null>(null);
+  const replayRef = useRef<HTMLAudioElement | null>(null);
+  const activityRef = useRef<Activity>(activity);
+  const advanceResolveRef = useRef<(() => void) | null>(null);
+  // 学习模式点「下一个」时，若音频还在播，用它通知循环放弃本词剩余部分
+  const skipRef = useRef(false);
+  const isPlayingRef = useRef(false);
 
   // 会话循环里必须按显式 id 归属作答，绝不能读 activeWord：循环会先
   // setCurrentId(下一个)，晚一步提交的答案会被判给下一个词并计到它头上。
@@ -158,6 +178,14 @@ export default function App() {
     currentIdRef.current = currentId;
   }, [currentId]);
 
+  useEffect(() => {
+    activityRef.current = activity;
+  }, [activity]);
+
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
   // 会话循环从 ref 读队列，这样 runSession 的依赖里就不必带上 stats，
   // 否则每答一题它的函数标识都会变，键盘监听 effect 会跟着反复重订阅。
   useEffect(() => {
@@ -177,6 +205,12 @@ export default function App() {
     }
     answerResolveRef.current?.();
     answerResolveRef.current = null;
+    advanceResolveRef.current?.();
+    advanceResolveRef.current = null;
+    replayRef.current?.pause();
+    replayRef.current = null;
+    lastClipRef.current = null;
+    skipRef.current = false;
     setIsPlaying(false);
     setCountdown(null);
     setPhase("ready");
@@ -211,6 +245,10 @@ export default function App() {
       setSentenceMode(restored.sentenceMode);
       setSentencePass(restored.sentencePass);
       setWaitForAnswer(restored.waitForAnswer);
+      setActivity(restored.activity);
+      activityRef.current = restored.activity;
+      setStudyAutoAdvance(restored.studyAutoAdvance);
+      setStudyPauseSeconds(restored.studyPauseSeconds);
       setStats(restoredStats);
       setHydrated(true);
     });
@@ -221,6 +259,7 @@ export default function App() {
     if (!hydrated) return;
     writePersistedState({
       version: 2,
+      activity,
       currentId,
       weakIds,
       visitedIds,
@@ -234,9 +273,12 @@ export default function App() {
       sentenceMode,
       sentencePass,
       waitForAnswer,
+      studyAutoAdvance,
+      studyPauseSeconds,
     });
   }, [
     hydrated,
+    activity,
     currentId,
     weakIds,
     visitedIds,
@@ -250,6 +292,8 @@ export default function App() {
     sentenceMode,
     sentencePass,
     waitForAnswer,
+    studyAutoAdvance,
+    studyPauseSeconds,
   ]);
 
   // 统计单独一个 key，只在真正作答后写，不跟着每次方向键一起序列化
@@ -259,13 +303,14 @@ export default function App() {
   }, [hydrated, stats]);
 
   const playClip = useCallback(
-    (src: string, token: number) =>
+    (id: number, kind: ClipKind, token: number) =>
       new Promise<boolean>((resolve) => {
         if (runTokenRef.current !== token) {
           resolve(false);
           return;
         }
-        const audio = new Audio(src);
+        lastClipRef.current = kind;
+        const audio = new Audio(audioPath(id, kind));
         audio.preload = "auto";
         audio.playbackRate = playbackRate;
         audioRef.current = audio;
@@ -312,6 +357,63 @@ export default function App() {
       return runTokenRef.current === token;
     },
     [waitOneSecond],
+  );
+
+  /**
+   * 再听一次。
+   *
+   * 这里**不能**调用 stopPlayback：它会递增 runTokenRef，把整个会话循环
+   * 一并杀掉。分两种情况处理：
+   *
+   * - 音频正在播：把同一个 audio 元素倒回 0 重放。循环等待的还是这个元素的
+   *   ended 事件，所以它只是多等一会儿，不会被打断。
+   * - 停顿中没有音频在播：新建一个独立元素播放，且不注册进循环的完成回调，
+   *   免得循环误以为某一段播完了。
+   */
+  const replayCurrent = useCallback(() => {
+    const live = audioRef.current;
+    if (live) {
+      live.currentTime = 0;
+      void live.play().catch(() => undefined);
+      return;
+    }
+    const kind = lastClipRef.current;
+    if (!kind) return;
+    replayRef.current?.pause();
+    const audio = new Audio(audioPath(currentIdRef.current, kind));
+    audio.playbackRate = playbackRate;
+    replayRef.current = audio;
+    void audio.play().catch(() => undefined);
+  }, [playbackRate]);
+
+  /** 点单词区或例句区时，精确重放那一段，而不是「最后播过的那段」。 */
+  const replayKind = useCallback(
+    (kind: ClipKind) => {
+      audioRef.current?.pause();
+      replayRef.current?.pause();
+      const audio = new Audio(audioPath(currentIdRef.current, kind));
+      audio.playbackRate = playbackRate;
+      replayRef.current = audio;
+      lastClipRef.current = kind;
+      void audio.play().catch(() => undefined);
+    },
+    [playbackRate],
+  );
+
+  /** 手动推进模式：停在这里等用户点「下一个」。 */
+  const waitForAdvance = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          advanceResolveRef.current = null;
+          resolve();
+        };
+        advanceResolveRef.current = finish;
+      }),
+    [],
   );
 
   /** 等待用户提交，与倒计时二选一。停止播放时必须一并解开这个 promise。 */
@@ -426,9 +528,58 @@ export default function App() {
       markVisited(id);
       beginVisit(id);
 
+      if (activityRef.current === "study") {
+        // 学习模式：内容全部摊开，单词与例句各读一遍，不判分不计正确率
+        setRevealed(true);
+        skipRef.current = false;
+
+        setPhase("studyWord");
+        const studyWordOk = await playClip(id, "word", token);
+        if (runTokenRef.current !== token) return;
+        // 用户中途点了「下一个」就放弃本词剩余部分，直接推进
+        if (!skipRef.current) {
+          if (!studyWordOk) {
+            setPhase("error");
+            setIsPlaying(false);
+            return;
+          }
+
+          setPhase("studyExample");
+          const studyExampleOk = await playClip(id, "example", token);
+          if (runTokenRef.current !== token) return;
+
+          if (!skipRef.current) {
+            if (!studyExampleOk) {
+              setPhase("error");
+              setIsPlaying(false);
+              return;
+            }
+
+            setPhase("studyPause");
+            if (studyAutoAdvance) {
+              if (!(await waitWithCountdown(studyPauseSeconds, token))) return;
+            } else {
+              await waitForAdvance();
+              if (runTokenRef.current !== token) return;
+            }
+          }
+        }
+        skipRef.current = false;
+
+        if (!continuous) break;
+        const nextStudyId = resolveNextId(id, queue);
+        if (nextStudyId === null) {
+          setPhase("complete");
+          setIsPlaying(false);
+          return;
+        }
+        id = nextStudyId;
+        continue;
+      }
+
       for (let repeat = 0; repeat < repeatCount; repeat += 1) {
         setPhase("word");
-        const wordOk = await playClip(audioPath(id, "word"), token);
+        const wordOk = await playClip(id, "word", token);
         if (!wordOk) {
           if (runTokenRef.current === token) setPhase("error");
           setIsPlaying(false);
@@ -450,7 +601,7 @@ export default function App() {
 
       if (withExample) {
         setPhase("example");
-        const exampleOk = await playClip(audioPath(id, "example"), token);
+        const exampleOk = await playClip(id, "example", token);
         if (!exampleOk) {
           if (runTokenRef.current === token) setPhase("error");
           setIsPlaying(false);
@@ -503,6 +654,9 @@ export default function App() {
     sentenceMode,
     continuous,
     resolveNextId,
+    studyAutoAdvance,
+    studyPauseSeconds,
+    waitForAdvance,
   ]);
 
   const jumpTo = useCallback(
@@ -522,6 +676,33 @@ export default function App() {
     },
     [stopPlayback, vocabulary.length, beginVisit],
   );
+
+  /**
+   * 点「下一个」。三种情形：
+   * - 正停在 studyPause 等推进 → 解开等待，循环自己往下走
+   * - 音频还在播 → 置 skip 标志并把当前片段就地结束掉，循环会跳过本词剩余
+   *   部分直接进下一个。**不能**走 jumpTo，它内部会 stopPlayback，整个会话
+   *   会被一起停掉。
+   * - 根本没在播 → 就是普通的翻到下一个词
+   */
+  const requestAdvance = useCallback(() => {
+    if (advanceResolveRef.current) {
+      advanceResolveRef.current();
+      return;
+    }
+    if (isPlayingRef.current) {
+      skipRef.current = true;
+      audioRef.current?.pause();
+      audioFinishRef.current?.();
+      if (waitRef.current) {
+        window.clearTimeout(waitRef.current.timer);
+        waitRef.current.finish();
+        waitRef.current = null;
+      }
+      return;
+    }
+    jumpTo(currentIdRef.current + 1);
+  }, [jumpTo]);
 
   const checkAnswer = useCallback(() => {
     if (!answer.trim()) return;
@@ -603,17 +784,32 @@ export default function App() {
     const handleKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+
       if (event.code === "Space" && !typing) {
         event.preventDefault();
-        if (isPlaying) stopPlayback();
-        else void runSession();
+        if (!isPlaying) {
+          void runSession();
+        } else if (activity === "study") {
+          // 学习模式没有输入框，空格空出来给「再听一次」；停止改用 Esc 或按钮
+          replayCurrent();
+        } else {
+          stopPlayback();
+        }
       }
+
+      // 听写模式打字时空格要用来打空格（board of directors），所以重听只在
+      // 学习模式提供，Esc 两个模式都能停。
+      if (event.key === "Escape" && isPlaying) {
+        event.preventDefault();
+        stopPlayback();
+      }
+
       if (!typing && event.key === "ArrowLeft") jumpTo(currentId - 1);
       if (!typing && event.key === "ArrowRight") jumpTo(currentId + 1);
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [currentId, isPlaying, jumpTo, runSession, stopPlayback]);
+  }, [activity, currentId, isPlaying, jumpTo, replayCurrent, runSession, stopPlayback]);
 
   const orderName = order === "sequential" ? "顺序" : "随机";
   const activeTopic = range.topic === "all" ? null : TOPICS.find((t) => t.key === range.topic);
@@ -709,19 +905,45 @@ export default function App() {
         <header className="topbar">
           <div>
             <p className="breadcrumb">
-              {topicOfId(activeWord.id).name} · {orderName}听写
+              {topicOfId(activeWord.id).name} · {orderName}
+              {activity === "study" ? "学习" : "听写"}
             </p>
-            <h2>今天从哪个词开始？</h2>
+            <h2>{activity === "study" ? "跟着音频学一遍" : "今天从哪个词开始？"}</h2>
           </div>
           <div className="header-actions">
             <button type="button" onClick={() => setShowLibrary(true)}>
               词库 <span>{vocabulary.length || TOTAL_WORDS}</span>
             </button>
             <div className="progress-pill">
-              正确率 {formatPercent(overall.accuracy)}
+              {activity === "study"
+                ? `已学 ${visitedIds.length}`
+                : `正确率 ${formatPercent(overall.accuracy)}`}
             </div>
           </div>
         </header>
+
+        <div className="activity-tabs" role="group" aria-label="练习方式">
+          {(["dictation", "study"] as Activity[]).map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={activity === item ? "active" : ""}
+              aria-pressed={activity === item}
+              onClick={() => {
+                if (item === activity) return;
+                stopPlayback();
+                setActivity(item);
+                activityRef.current = item;
+                setRevealed(false);
+                setFeedback(null);
+                setAnswer("");
+              }}
+            >
+              {item === "dictation" ? "听写" : "学习"}
+              <small>{item === "dictation" ? "听音拼写，判分计入统计" : "看词听音，不判分"}</small>
+            </button>
+          ))}
+        </div>
 
         <section className="control-strip" aria-label="听写设置">
           <label className="number-control">
@@ -885,6 +1107,32 @@ export default function App() {
               />
             )}
 
+            {activity === "study" && (
+              <button
+                className={`compact-check ${studyAutoAdvance ? "active" : ""}`}
+                type="button"
+                role="switch"
+                aria-checked={studyAutoAdvance}
+                onClick={() => setStudyAutoAdvance((value) => !value)}
+              >
+                <i aria-hidden="true">{studyAutoAdvance ? "✓" : ""}</i>
+                <span>
+                  <b>自动连播</b>
+                  <small>关闭后每个词停住，点「下一个」再继续</small>
+                </span>
+              </button>
+            )}
+
+            {activity === "study" && studyAutoAdvance && (
+              <SettingGroup
+                label="学习停顿"
+                values={[1, 2, 3]}
+                value={studyPauseSeconds}
+                suffix="秒"
+                onChange={setStudyPauseSeconds}
+              />
+            )}
+
             <div className="setting-group data-group">
               <span>统计数据</span>
               <div>
@@ -934,16 +1182,43 @@ export default function App() {
             className={`play-button ${isPlaying ? "playing" : ""}`}
             type="button"
             onClick={() => (isPlaying ? stopPlayback() : void runSession())}
-            aria-label={isPlaying ? "停止听写" : "开始听写"}
+            aria-label={
+              isPlaying
+                ? activity === "study"
+                  ? "停止学习"
+                  : "停止听写"
+                : activity === "study"
+                  ? "开始学习"
+                  : "开始听写"
+            }
           >
             <span>{isPlaying ? "■" : "▶"}</span>
           </button>
           <p className="mode-caption">
-            {withExample ? (sentenceMode === "dictate" ? "单词 + 例句听写" : "单词 + 例句") : "纯单词"} ·{" "}
-            {repeatCount} 遍 · {orderName}模式
+            {activity === "study"
+              ? `单词 + 例句各一遍 · ${studyAutoAdvance ? `自动连播 ${studyPauseSeconds}s` : "手动推进"} · ${orderName}模式`
+              : `${withExample ? (sentenceMode === "dictate" ? "单词 + 例句听写" : "单词 + 例句") : "纯单词"} · ${repeatCount} 遍 · ${orderName}模式`}
           </p>
 
-          {phase === "sentenceWrite" ? (
+          {activity === "study" ? (
+            <div className="study-controls">
+              <button
+                type="button"
+                className="replay-button"
+                onClick={replayCurrent}
+                disabled={!isPlaying}
+              >
+                ↺ 再听一次<small>空格</small>
+              </button>
+              <button
+                type="button"
+                className="advance-button"
+                onClick={requestAdvance}
+              >
+                下一个 →
+              </button>
+            </div>
+          ) : phase === "sentenceWrite" ? (
             <form
               className={`answer-form sentence ${sentenceGrade ? (sentenceGrade.correct ? "correct" : "incorrect") : ""}`}
               onSubmit={(event) => {
@@ -990,11 +1265,34 @@ export default function App() {
           )}
         </section>
 
-        <section className={`answer-panel ${revealed ? "revealed" : ""}`}>
-          {revealed ? (
+        <section
+          className={`answer-panel ${activity === "study" || revealed ? "revealed" : ""} ${
+            activity === "study" ? "study" : ""
+          } phase-${phase}`}
+        >
+          {activity === "study" || revealed ? (
             <>
-              <div className="answer-word">
-                <span>{feedback === "correct" ? "✓ 拼写正确" : "答案"}</span>
+              <div
+                className={activity === "study" ? "answer-word replayable" : "answer-word"}
+                onClick={activity === "study" ? () => replayKind("word") : undefined}
+                role={activity === "study" ? "button" : undefined}
+                tabIndex={activity === "study" ? 0 : undefined}
+                onKeyDown={
+                  activity === "study"
+                    ? (event) => {
+                        if (event.key === "Enter") replayKind("word");
+                      }
+                    : undefined
+                }
+                aria-label={activity === "study" ? "重听单词发音" : undefined}
+              >
+                <span>
+                  {activity === "study"
+                    ? "单词 ↺"
+                    : feedback === "correct"
+                      ? "✓ 拼写正确"
+                      : "答案"}
+                </span>
                 <h3>{activeWord.word}</h3>
                 <p>
                   {activeWord.ipa} <small>英音参考</small>
@@ -1004,12 +1302,29 @@ export default function App() {
                     {activeWord.sourceIpa} <small>原书标注</small>
                   </p>
                 )}
-                <p className="word-stat">
-                  ✓{activeStat?.w.c ?? 0} ✗{activeStat?.w.i ?? 0} ·{" "}
-                  {formatPercent(accuracyOf(activeStat))}
-                </p>
+                {activity !== "study" && (
+                  <p className="word-stat">
+                    ✓{activeStat?.w.c ?? 0} ✗{activeStat?.w.i ?? 0} ·{" "}
+                    {formatPercent(accuracyOf(activeStat))}
+                  </p>
+                )}
               </div>
-              <div className="answer-details">
+              <div
+                className={
+                  activity === "study" ? "answer-details replayable" : "answer-details"
+                }
+                onClick={activity === "study" ? () => replayKind("example") : undefined}
+                role={activity === "study" ? "button" : undefined}
+                tabIndex={activity === "study" ? 0 : undefined}
+                onKeyDown={
+                  activity === "study"
+                    ? (event) => {
+                        if (event.key === "Enter") replayKind("example");
+                      }
+                    : undefined
+                }
+                aria-label={activity === "study" ? "重听例句发音" : undefined}
+              >
                 <strong>{activeWord.meaning}</strong>
                 <p>{activeWord.definition}</p>
                 {sentenceGrade ? (
@@ -1025,9 +1340,15 @@ export default function App() {
                   <blockquote>{activeWord.example}</blockquote>
                 )}
               </div>
-              <button className="next-button" type="button" onClick={() => jumpTo(currentId + 1)}>
-                下一个 →
-              </button>
+              {activity !== "study" && (
+                <button
+                  className="next-button"
+                  type="button"
+                  onClick={() => jumpTo(currentId + 1)}
+                >
+                  下一个 →
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -1043,9 +1364,19 @@ export default function App() {
         </section>
 
         <footer className="keyboard-help">
-          <span>Space 开始 / 停止</span>
-          <span>← → 切换词条</span>
-          <span>Enter 检查拼写</span>
+          {activity === "study" ? (
+            <>
+              <span>Space 开始 / 再听一次</span>
+              <span>← → 切换词条</span>
+              <span>Esc 停止</span>
+            </>
+          ) : (
+            <>
+              <span>Space 开始 / 停止</span>
+              <span>← → 切换词条</span>
+              <span>Enter 检查拼写</span>
+            </>
+          )}
         </footer>
       </section>
 
