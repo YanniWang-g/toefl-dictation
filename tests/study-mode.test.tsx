@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,7 +47,9 @@ async function bootIntoStudy() {
   const user = userEvent.setup();
   render(<App />);
   await waitFor(() => expect(screen.getByLabelText("开始听写")).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: /^学习/ }));
+  // 只点模式 tab；顶部还有一个「学习记录」按钮也以「学习」开头
+  const tabs = screen.getByRole("group", { name: "练习方式" });
+  await user.click(within(tabs).getByRole("button", { name: /^学习/ }));
   await waitFor(() => expect(screen.getByLabelText("开始学习")).toBeTruthy());
   return user;
 }
@@ -164,6 +166,27 @@ describe("advancing", () => {
         vocabulary[1].word,
       ),
     );
+  });
+});
+
+describe("shadowing degradation", () => {
+  it("offers the shadowing toggle as unavailable when the browser cannot record", async () => {
+    // 没有 MediaRecorder 的环境（jsdom 就是）必须明说不可用，
+    // 而不是让用户开了开关却什么都不发生
+    const user = await bootIntoStudy();
+    await user.click(screen.getAllByRole("button", { name: /听写节奏/ })[0]);
+
+    const toggle = await screen.findByRole("switch", { name: /跟读练习/ });
+    expect(toggle).toHaveProperty("disabled", true);
+    expect(toggle.textContent).toContain("不支持录音");
+  });
+
+  it("keeps shadowing off by default so nothing asks for the microphone unprompted", async () => {
+    await bootIntoStudy();
+    await waitFor(() => {
+      const state = JSON.parse(localStorage.getItem("toefl-dictation-state-v2") ?? "{}");
+      expect(state.shadowing).toBe(false);
+    });
   });
 });
 
