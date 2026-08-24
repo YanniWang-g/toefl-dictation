@@ -1,6 +1,8 @@
 import { TOTAL_WORDS } from "./topics";
+import { sanitizeDaily } from "./daily";
 import type {
   Activity,
+  DailyRecord,
   Order,
   RangeFilter,
   SentenceMode,
@@ -10,6 +12,7 @@ import type {
 const LEGACY_KEY = "toefl-dictation-state-v1";
 export const STATE_KEY = "toefl-dictation-state-v2";
 export const STATS_KEY = "toefl-dictation-stats-v1";
+export const DAILY_KEY = "toefl-dictation-daily-v1";
 
 /**
  * 设置与统计分成两个 key 存。
@@ -36,6 +39,8 @@ export type PersistedState = {
   waitForAnswer: boolean;
   studyAutoAdvance: boolean;
   studyPauseSeconds: number;
+  /** 跟读练习开关。默认关闭：它要用麦克风，不该在用户没要求时就索权。 */
+  shadowing: boolean;
 };
 
 export const DEFAULT_STATE: PersistedState = {
@@ -59,6 +64,7 @@ export const DEFAULT_STATE: PersistedState = {
   waitForAnswer: true,
   studyAutoAdvance: true,
   studyPauseSeconds: 2,
+  shadowing: false,
 };
 
 type LegacyState = {
@@ -156,6 +162,27 @@ export function readStats(): StatsMap {
 
 export function writeStats(stats: StatsMap): void {
   writeJson(STATS_KEY, { version: 1, updatedAt: Date.now(), items: stats });
+}
+
+/**
+ * 每日记录单独一个 key。它每天只增长一条，而逐词统计每次作答都要重写，
+ * 放在一起会让任何一次作答都连带写入整份学习记录。
+ */
+export function readDaily(): DailyRecord[] {
+  const raw = readJson(DAILY_KEY) as { days?: unknown } | null;
+  return sanitizeDaily(raw?.days);
+}
+
+export function writeDaily(days: DailyRecord[]): void {
+  writeJson(DAILY_KEY, { version: 1, updatedAt: Date.now(), days });
+}
+
+export function clearDaily(): void {
+  try {
+    window.localStorage.removeItem(DAILY_KEY);
+  } catch {
+    // 忽略：内存里的状态已经被重置
+  }
 }
 
 /**

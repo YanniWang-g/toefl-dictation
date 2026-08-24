@@ -42,6 +42,9 @@ export type Phase =
   | "studyWord"
   | "studyExample"
   | "studyPause"
+  // 跟读：录音并评分
+  | "shadowWord"
+  | "shadowSentence"
   | "complete"
   | "error";
 
@@ -67,6 +70,8 @@ export type ItemStat = {
   sr?: 0 | 1;
   /** 例句最近一次准确率 0..1 */
   sa?: number;
+  /** 跟读：次数、最高分、最近一次分数。只存分数，不存录音。 */
+  sh?: { n: number; best: number; last: number };
 };
 
 /**
@@ -74,3 +79,19 @@ export type ItemStat = {
  * 统一成字符串可以避免一整类往返类型 bug。
  */
 export type StatsMap = Record<string, ItemStat>;
+
+/**
+ * 每日学习记录。字段名保持可读——这份数据每天只有一条，
+ * 不像逐词统计那样有 800 份，键名长度无关紧要。
+ */
+export type DailyRecord = {
+  date: string;
+  dictWord: number;
+  dictSentence: number;
+  dictCorrect: number;
+  studyWord: number;
+  shadowWord: number;
+  shadowSentence: number;
+  shadowSum: number;
+  shadowCount: number;
+};

@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import WordPicker from "./WordPicker";
+import StudyLog from "./StudyLog";
+import { recordDaily, type DailyEvent } from "./daily";
 import { gradeSentence, isWordCorrect, type SentenceGrade } from "./grading";
+import {
+  canRecognize,
+  isShadowingSupported,
+  paceHint,
+  startShadowing,
+  type Recording,
+  type ShadowOutcome,
+  type ShadowSession,
+} from "./shadowing";
 import { VOCABULARY_URL, audioPath } from "./lib/assets";
 import {
   accuracyOf,
@@ -14,11 +25,14 @@ import {
 import {
   DEFAULT_STATE,
   buildExport,
+  clearDaily,
   clearStats,
   mergeStats,
   parseImport,
+  readDaily,
   readPersistedState,
   readStats,
+  writeDaily,
   writePersistedState,
   writeStats,
 } from "./storage";
@@ -26,6 +40,7 @@ import { TOPICS, TOTAL_WORDS, topicOfId } from "./topics";
 import type {
   Activity,
   ClipKind,
+  DailyRecord,
   Order,
   Phase,
   RangeFilter,
@@ -56,9 +71,15 @@ const phaseLabels: Record<Phase, string> = {
   studyWord: "正在朗读单词",
   studyExample: "正在朗读例句",
   studyPause: "看完后继续",
+  shadowWord: "该你念这个单词了",
+  shadowSentence: "该你念这个句子了",
   complete: "本轮已完成",
   error: "暂时无法开始，请检查筛选条件或重试音频",
 };
+
+function scoreTone(score: number): string {
+  return score >= 85 ? "strong" : score >= 60 ? "fair" : "weak";
+}
 
 /** 每次访问一个词时的作答记录，保证一次访问只计一次数。 */
 type AttemptSlot = { id: number; word: boolean; sentence: boolean };
@@ -87,6 +108,13 @@ export default function App() {
   const [studyPauseSeconds, setStudyPauseSeconds] = useState(
     DEFAULT_STATE.studyPauseSeconds,
   );
+  const [shadowing, setShadowing] = useState(DEFAULT_STATE.shadowing);
+  const [daily, setDaily] = useState<DailyRecord[]>([]);
+  const [showLog, setShowLog] = useState(false);
+  const [shadowOutcome, setShadowOutcome] = useState<ShadowOutcome | null>(null);
+  const [shadowRecording, setShadowRecording] = useState<Recording | null>(null);
+  const [shadowBusy, setShadowBusy] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [phase, setPhase] = useState<Phase>("ready");
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -119,6 +147,12 @@ export default function App() {
   // 学习模式点「下一个」时，若音频还在播，用它通知循环放弃本词剩余部分
   const skipRef = useRef(false);
   const isPlayingRef = useRef(false);
+  const shadowingRef = useRef(shadowing);
+  const vocabularyRef = useRef<WordEntry[]>([]);
+  const shadowSessionRef = useRef<ShadowSession | null>(null);
+  const shadowAudioRef = useRef<HTMLAudioElement | null>(null);
+  // 录音只活在内存里，换词就释放，避免 blob URL 越积越多
+  const recordingUrlRef = useRef<string | null>(null);
 
   // 会话循环里必须按显式 id 归属作答，绝不能读 activeWord：循环会先
   // setCurrentId(下一个)，晚一步提交的答案会被判给下一个词并计到它头上。
@@ -186,11 +220,35 @@ export default function App() {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
 
+  useEffect(() => {
+    shadowingRef.current = shadowing;
+  }, [shadowing]);
+
+  useEffect(() => {
+    vocabularyRef.current = vocabulary;
+  }, [vocabulary]);
+
   // 会话循环从 ref 读队列，这样 runSession 的依赖里就不必带上 stats，
   // 否则每答一题它的函数标识都会变，键盘监听 effect 会跟着反复重订阅。
   useEffect(() => {
     practiceIdsRef.current = practiceIds;
   }, [practiceIds]);
+
+  /** 记一笔每日学习记录。所有计数都从这一个入口走，避免各处口径不一。 */
+  const logDaily = useCallback((event: DailyEvent) => {
+    setDaily((previous) => recordDaily(previous, event));
+  }, []);
+
+  const releaseRecording = useCallback(() => {
+    if (recordingUrlRef.current) {
+      URL.revokeObjectURL(recordingUrlRef.current);
+      recordingUrlRef.current = null;
+    }
+    shadowAudioRef.current?.pause();
+    shadowAudioRef.current = null;
+    setShadowRecording(null);
+    setShadowOutcome(null);
+  }, []);
 
   const stopPlayback = useCallback(() => {
     runTokenRef.current += 1;
@@ -211,6 +269,9 @@ export default function App() {
     replayRef.current = null;
     lastClipRef.current = null;
     skipRef.current = false;
+    shadowSessionRef.current?.stop();
+    shadowSessionRef.current = null;
+    setShadowBusy(false);
     setIsPlaying(false);
     setCountdown(null);
     setPhase("ready");
@@ -249,7 +310,10 @@ export default function App() {
       activityRef.current = restored.activity;
       setStudyAutoAdvance(restored.studyAutoAdvance);
       setStudyPauseSeconds(restored.studyPauseSeconds);
+      setShadowing(restored.shadowing);
+      shadowingRef.current = restored.shadowing;
       setStats(restoredStats);
+      setDaily(readDaily());
       setHydrated(true);
     });
     return stopPlayback;
@@ -275,6 +339,7 @@ export default function App() {
       waitForAnswer,
       studyAutoAdvance,
       studyPauseSeconds,
+      shadowing,
     });
   }, [
     hydrated,
@@ -294,7 +359,14 @@ export default function App() {
     waitForAnswer,
     studyAutoAdvance,
     studyPauseSeconds,
+    shadowing,
   ]);
+
+  // 每日记录同样单独一个 key，只在真正练了之后才写
+  useEffect(() => {
+    if (!hydrated) return;
+    writeDaily(daily);
+  }, [hydrated, daily]);
 
   // 统计单独一个 key，只在真正作答后写，不跟着每次方向键一起序列化
   useEffect(() => {
@@ -400,6 +472,84 @@ export default function App() {
     [playbackRate],
   );
 
+  /**
+   * 跑一次跟读：录音 + 识别 + 评分。
+   *
+   * 无论成败都返回，让会话循环继续往下走——麦克风出问题不该把整轮学习卡死。
+   * 没拿到分数时按 score=null 记账：次数照算，但不进平均分。
+   */
+  const runShadow = useCallback(
+    async (id: number, kind: ClipKind, target: string, referenceSeconds: number) => {
+      releaseRecording();
+      setShadowBusy(true);
+      setMicError(null);
+
+      const session = startShadowing({
+        target,
+        kind: kind === "word" ? "word" : "sentence",
+      });
+      shadowSessionRef.current = session;
+      const outcome = await session.result;
+      shadowSessionRef.current = null;
+      setShadowBusy(false);
+      setShadowOutcome(outcome);
+
+      if (outcome.status === "denied") {
+        setMicError(
+          outcome.reason === "NotAllowedError" || outcome.reason === "not-allowed"
+            ? "麦克风被拒绝了。请在地址栏左侧把麦克风改成「允许」，或关掉跟读练习。"
+            : `麦克风打不开（${outcome.reason}）。`,
+        );
+        setShadowing(false);
+        return;
+      }
+      if (outcome.status === "unsupported") {
+        setMicError("这个浏览器不支持录音，跟读练习已关闭。");
+        setShadowing(false);
+        return;
+      }
+
+      const recording = outcome.status === "error" ? null : (outcome.recording ?? null);
+      if (recording) {
+        recordingUrlRef.current = recording.url;
+        setShadowRecording(recording);
+      }
+
+      const scored = outcome.status === "ok" ? outcome.score : null;
+      if (outcome.status === "ok") {
+        setStats((previous) => {
+          const key = String(id);
+          const existing = previous[key];
+          const sh = existing?.sh;
+          return {
+            ...previous,
+            [key]: {
+              ...(existing ?? { w: { c: 0, i: 0 }, t: Date.now(), r: 0 }),
+              t: Date.now(),
+              sh: {
+                n: (sh?.n ?? 0) + 1,
+                best: Math.max(sh?.best ?? 0, outcome.score),
+                last: outcome.score,
+              },
+            },
+          };
+        });
+      }
+
+      logDaily(
+        kind === "word"
+          ? { kind: "shadowWord", score: scored }
+          : { kind: "shadowSentence", score: scored },
+      );
+
+      // 语速只作提示，不掺进分数
+      if (outcome.status === "ok" && referenceSeconds > 0) {
+        setShadowOutcome({ ...outcome, pace: paceHint(outcome.seconds, referenceSeconds) });
+      }
+    },
+    [releaseRecording, logDaily],
+  );
+
   /** 手动推进模式：停在这里等用户点「下一个」。 */
   const waitForAdvance = useCallback(
     () =>
@@ -461,8 +611,14 @@ export default function App() {
         };
       }
       setStats((previous) => recordAttempt(previous, id, kind, correct, Date.now(), accuracy));
+      // 听写的每日计数挂在这里：record 是作答的唯一入口，不会漏也不会重复
+      logDaily(
+        kind === "word"
+          ? { kind: "dictWord", correct }
+          : { kind: "dictSentence", correct },
+      );
     },
-    [],
+    [logDaily],
   );
 
   /** 停顿结束时结算：没提交过就按错误记一次（用户选择的规则）。 */
@@ -532,9 +688,14 @@ export default function App() {
         // 学习模式：内容全部摊开，单词与例句各读一遍，不判分不计正确率
         setRevealed(true);
         skipRef.current = false;
+        releaseRecording();
+        const entry = vocabularyRef.current.find((item) => item.id === id);
+        logDaily({ kind: "studyWord" });
 
         setPhase("studyWord");
+        const wordStartedAt = Date.now();
         const studyWordOk = await playClip(id, "word", token);
+        const wordSeconds = (Date.now() - wordStartedAt) / 1000;
         if (runTokenRef.current !== token) return;
         // 用户中途点了「下一个」就放弃本词剩余部分，直接推进
         if (!skipRef.current) {
@@ -544,8 +705,16 @@ export default function App() {
             return;
           }
 
+          if (shadowingRef.current) {
+            setPhase("shadowWord");
+            await runShadow(id, "word", entry?.word ?? "", wordSeconds);
+            if (runTokenRef.current !== token) return;
+          }
+
           setPhase("studyExample");
+          const exampleStartedAt = Date.now();
           const studyExampleOk = await playClip(id, "example", token);
+          const exampleSeconds = (Date.now() - exampleStartedAt) / 1000;
           if (runTokenRef.current !== token) return;
 
           if (!skipRef.current) {
@@ -553,6 +722,12 @@ export default function App() {
               setPhase("error");
               setIsPlaying(false);
               return;
+            }
+
+            if (shadowingRef.current) {
+              setPhase("shadowSentence");
+              await runShadow(id, "example", entry?.example ?? "", exampleSeconds);
+              if (runTokenRef.current !== token) return;
             }
 
             setPhase("studyPause");
@@ -657,6 +832,9 @@ export default function App() {
     studyAutoAdvance,
     studyPauseSeconds,
     waitForAdvance,
+    runShadow,
+    releaseRecording,
+    logDaily,
   ]);
 
   const jumpTo = useCallback(
@@ -914,6 +1092,9 @@ export default function App() {
             <button type="button" onClick={() => setShowLibrary(true)}>
               词库 <span>{vocabulary.length || TOTAL_WORDS}</span>
             </button>
+            <button type="button" onClick={() => setShowLog(true)}>
+              学习记录
+            </button>
             <div className="progress-pill">
               {activity === "study"
                 ? `已学 ${visitedIds.length}`
@@ -1123,6 +1304,32 @@ export default function App() {
               </button>
             )}
 
+            {activity === "study" && (
+              <button
+                className={`compact-check ${shadowing ? "active" : ""}`}
+                type="button"
+                role="switch"
+                aria-checked={shadowing}
+                disabled={!isShadowingSupported()}
+                onClick={() => {
+                  setShadowing((value) => !value);
+                  setMicError(null);
+                }}
+              >
+                <i aria-hidden="true">{shadowing ? "✓" : ""}</i>
+                <span>
+                  <b>跟读练习</b>
+                  <small>
+                    {!isShadowingSupported()
+                      ? "此浏览器不支持录音"
+                      : canRecognize()
+                        ? "念完自动评分，需要麦克风"
+                        : "此浏览器不能评分，只能录音回放"}
+                  </small>
+                </span>
+              </button>
+            )}
+
             {activity === "study" && studyAutoAdvance && (
               <SettingGroup
                 label="学习停顿"
@@ -1194,6 +1401,14 @@ export default function App() {
           >
             <span>{isPlaying ? "■" : "▶"}</span>
           </button>
+          {micError && (
+            <p className="mic-error" role="alert">
+              {micError}{" "}
+              <a href={`${import.meta.env.BASE_URL}mic-check.html`} target="_blank" rel="noreferrer">
+                麦克风检测
+              </a>
+            </p>
+          )}
           <p className="mode-caption">
             {activity === "study"
               ? `单词 + 例句各一遍 · ${studyAutoAdvance ? `自动连播 ${studyPauseSeconds}s` : "手动推进"} · ${orderName}模式`
@@ -1202,11 +1417,31 @@ export default function App() {
 
           {activity === "study" ? (
             <div className="study-controls">
+              {shadowBusy && (
+                <div className="recording-indicator" role="status">
+                  <span className="rec-dot" aria-hidden="true" />
+                  录音中…请念出来
+                </div>
+              )}
+              {!shadowBusy && shadowRecording && (
+                <button
+                  type="button"
+                  className="replay-button"
+                  onClick={() => {
+                    shadowAudioRef.current?.pause();
+                    const audio = new Audio(shadowRecording.url);
+                    shadowAudioRef.current = audio;
+                    void audio.play().catch(() => undefined);
+                  }}
+                >
+                  ▶ 听我的
+                </button>
+              )}
               <button
                 type="button"
                 className="replay-button"
                 onClick={replayCurrent}
-                disabled={!isPlaying}
+                disabled={!isPlaying && !shadowRecording}
               >
                 ↺ 再听一次<small>空格</small>
               </button>
@@ -1340,6 +1575,42 @@ export default function App() {
                   <blockquote>{activeWord.example}</blockquote>
                 )}
               </div>
+              {activity === "study" && shadowOutcome && (
+                <div className="shadow-result">
+                  {shadowOutcome.status === "ok" ? (
+                    <>
+                      <div className={`shadow-score ${scoreTone(shadowOutcome.score)}`}>
+                        <strong>{shadowOutcome.score}</strong>
+                        <small>跟读得分</small>
+                      </div>
+                      <div className="shadow-detail">
+                        <p className="heard">识别到：{shadowOutcome.transcript}</p>
+                        {shadowOutcome.diff.length > 0 && (
+                          <p className="sentence-diff">
+                            {shadowOutcome.diff.map((entry, index) => (
+                              <span
+                                key={`${entry.token}-${index}`}
+                                className={`tok ${entry.state}`}
+                              >
+                                {entry.token}{" "}
+                              </span>
+                            ))}
+                          </p>
+                        )}
+                        {shadowOutcome.pace && shadowOutcome.pace !== "ok" && (
+                          <p className="pace">
+                            {shadowOutcome.pace === "fast" ? "念得偏快了" : "念得偏慢了"}
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  ) : shadowOutcome.status === "no-speech" ? (
+                    <p className="shadow-note">没听清，这次不计分。再念一次试试。</p>
+                  ) : shadowOutcome.status === "error" ? (
+                    <p className="shadow-note">录音出了点问题，这次不计分。</p>
+                  ) : null}
+                </div>
+              )}
               {activity !== "study" && (
                 <button
                   className="next-button"
@@ -1379,6 +1650,22 @@ export default function App() {
           )}
         </footer>
       </section>
+
+      {showLog && (
+        <StudyLog
+          daily={daily}
+          totalWords={vocabulary.length || TOTAL_WORDS}
+          coveredWords={visitedIds.length}
+          onClose={() => setShowLog(false)}
+          onClear={() => {
+            if (!window.confirm("确定清空学习记录吗？逐词统计会保留，此操作无法撤销。")) {
+              return;
+            }
+            setDaily([]);
+            clearDaily();
+          }}
+        />
+      )}
 
       {showLibrary && (
         <WordPicker
