@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="favicon.svg" />
+    <title>麦克风检测 · 声词</title>
+    <style>
+      :root { --paper:#f3f0e8; --ink:#18332e; --muted:#66746f; --orange:#ee6b43; --white:#fffdf8; }
+      * { box-sizing: border-box; }
+      body { margin:0; padding:28px 20px 60px; background:var(--paper); color:var(--ink);
+             font-family: Arial,"Microsoft YaHei",sans-serif; line-height:1.6; }
+      main { max-width: 640px; margin: 0 auto; }
+      h1 { font-size: 26px; margin: 0 0 6px; }
+      .lead { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
+      button { font: inherit; cursor: pointer; }
+      .run { width:100%; padding:16px; border:0; border-radius:14px; background:var(--orange);
+             color:#fff; font-size:17px; font-weight:800; box-shadow:0 10px 24px rgba(238,107,67,.25); }
+      .run:disabled { opacity:.55; cursor:progress; box-shadow:none; }
+      ol { padding-left: 20px; }
+      .row { display:flex; gap:10px; align-items:flex-start; padding:13px 14px; margin-top:9px;
+             border:1px solid rgba(24,51,46,.13); border-radius:12px; background:var(--white); }
+      .row b { display:block; font-size:14px; }
+      .row small { display:block; color:var(--muted); font-size:12px; margin-top:2px; word-break:break-word; }
+      .mark { font-size:17px; line-height:1.4; }
+      .pass .mark { color:#2b8b64; } .fail .mark { color:#c4462a; } .warn .mark { color:#a3711b; }
+      .pending { opacity:.5; }
+      #verdict { margin-top:22px; padding:16px; border-radius:14px; font-size:15px; display:none; }
+      #verdict.ok { background:#e7f5ed; border:1px solid #2b8b64; }
+      #verdict.no { background:#fdeae4; border:1px solid #c4462a; }
+      #verdict b { display:block; margin-bottom:6px; font-size:16px; }
+      .replay { margin-top:12px; display:none; gap:8px; }
+      .replay button { flex:1; padding:11px; border:1px solid rgba(24,51,46,.15); border-radius:10px;
+                       background:#f4f1e9; font-size:13px; font-weight:800; }
+      .note { margin-top:26px; padding:14px; border-left:3px solid var(--muted);
+              color:var(--muted); font-size:12px; background:rgba(255,255,255,.5); }
+      code { background:rgba(24,51,46,.07); padding:1px 5px; border-radius:4px; font-size:12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>麦克风检测</h1>
+      <p class="lead">
+        这个页面只做一件事：确认你的电脑能不能<strong>一边录音、一边做语音识别</strong>。
+        跟读功能依赖这一点，先在你的机器上确认了我再往下做。
+      </p>
+
+      <ol>
+        <li>点下面的按钮，浏览器会弹出麦克风授权，请点「允许」</li>
+        <li>看到「请念」提示后，对着麦克风念一句英文，比如 <code>The weekly team meeting</code></li>
+        <li>把最后的结论截图发我</li>
+      </ol>
+
+      <button class="run" id="run">开始检测</button>
+
+      <div id="results"></div>
+
+      <div class="replay" id="replay">
+        <button id="playMine">▶ 听我刚才的录音</button>
+      </div>
+
+      <div id="verdict"></div>
+
+      <p class="note">
+        说明：Chrome 的语音识别会把这段音频送到 Google 的服务器做识别，不是在本机完成的。
+        这个检测页不会保存或上传任何东西到我们自己的服务器，录音只存在于这个网页里，关掉即消失。
+      </p>
+    </main>
+
+    <script>
+      const results = document.getElementById("results");
+      const verdict = document.getElementById("verdict");
+      const runBtn = document.getElementById("run");
+      const replay = document.getElementById("replay");
+      let recordedUrl = null;
+
+      const rows = {};
+      function addRow(key, label) {
+        const el = document.createElement("div");
+        el.className = "row pending";
+        el.innerHTML =
+          '<span class="mark">…</span><span><b>' + label + "</b><small></small></span>";
+        results.appendChild(el);
+        rows[key] = el;
+        return el;
+      }
+      function setRow(key, state, detail) {
+        const el = rows[key];
+        if (!el) return;
+        el.className = "row " + state;
+        el.querySelector(".mark").textContent =
+          state === "pass" ? "✓" : state === "warn" ? "!" : "✗";
+        if (detail !== undefined) el.querySelector("small").textContent = detail;
+      }
+
+      async function run() {
+        runBtn.disabled = true;
+        runBtn.textContent = "检测中…";
+        results.innerHTML = "";
+        verdict.style.display = "none";
+        replay.style.display = "none";
+        Object.keys(rows).forEach((k) => delete rows[k]);
+
+        addRow("secure", "安全连接 (HTTPS)");
+        addRow("api", "浏览器接口齐全");
+        addRow("permission", "麦克风授权");
+        addRow("record", "录音");
+        addRow("recognize", "语音识别");
+        addRow("both", "录音与识别同时进行");
+
+        setRow("secure", window.isSecureContext ? "pass" : "fail",
+          window.isSecureContext ? location.protocol : "需要 https 才能使用麦克风");
+
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const hasGum = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+        const hasRec = typeof MediaRecorder !== "undefined";
+        setRow("api", hasGum && hasRec && SR ? "pass" : SR ? "warn" : "warn",
+          "录音 " + (hasRec ? "有" : "无") + " · 识别 " + (SR ? "有" : "无（此浏览器不支持，跟读只能录音不能打分）"));
+
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          setRow("permission", "pass", "已允许");
+        } catch (err) {
+          setRow("permission", "fail", String(err && err.name ? err.name : err));
+          finish(false, "麦克风没有拿到授权，跟读功能无法使用。请点击地址栏左侧的图标，把麦克风改成「允许」后重试。");
+          return;
+        }
+
+        let recorder, chunks = [], recordOk = false;
+        try {
+          const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+            ? "audio/webm;codecs=opus" : "";
+          recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+          recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+          recorder.start();
+          recordOk = true;
+          setRow("record", "pass", "正在录音…");
+        } catch (err) {
+          setRow("record", "fail", String(err));
+        }
+
+        let transcript = "", recognizeState = "none";
+        if (!SR) {
+          setRow("recognize", "warn", "此浏览器没有语音识别");
+        } else {
+          runBtn.textContent = "请念一句英文…";
+          setRow("recognize", "pending", "请对着麦克风念一句英文");
+          try {
+            transcript = await new Promise((resolve, reject) => {
+              const r = new SR();
+              r.lang = "en-US";
+              r.interimResults = false;
+              r.maxAlternatives = 3;
+              const timer = setTimeout(() => { try { r.stop(); } catch (e) {} resolve(""); }, 10000);
+              r.onresult = (ev) => {
+                clearTimeout(timer);
+                resolve(ev.results[0][0].transcript || "");
+              };
+              r.onerror = (ev) => { clearTimeout(timer); reject(new Error(ev.error)); };
+              r.onend = () => { clearTimeout(timer); resolve(transcript || ""); };
+              r.start();
+            });
+            recognizeState = transcript ? "ok" : "empty";
+            setRow("recognize", transcript ? "pass" : "warn",
+              transcript ? "识别到：" + transcript : "没有听到内容，可能是没念或麦克风没收到声音");
+          } catch (err) {
+            recognizeState = "error";
+            setRow("recognize", "fail", "识别报错：" + err.message);
+          }
+        }
+
+        if (recordOk) {
+          await new Promise((resolve) => {
+            recorder.onstop = resolve;
+            try { recorder.stop(); } catch (e) { resolve(); }
+          });
+          const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : "audio/webm" });
+          if (blob.size > 0) {
+            recordedUrl = URL.createObjectURL(blob);
+            setRow("record", "pass", "录到 " + Math.round(blob.size / 1024) + " KB 音频");
+            replay.style.display = "flex";
+          } else {
+            setRow("record", "fail", "录音是空的，麦克风可能没有收到声音");
+          }
+        }
+
+        stream.getTracks().forEach((t) => t.stop());
+
+        const bothWorked = recordOk && recordedUrl && recognizeState === "ok";
+        setRow("both", bothWorked ? "pass" : recognizeState === "ok" ? "warn" : "warn",
+          bothWorked ? "两者可以同时工作" : "未能同时确认，见下方结论");
+
+        if (bothWorked) {
+          finish(true, "一切正常，可以做完整的跟读功能：能录音回放，也能打分。");
+        } else if (recognizeState === "ok") {
+          finish(false, "识别可用但录音没成功，跟读可以打分但没法回放你自己的声音。把这个结果发我，我来调整方案。");
+        } else if (recordedUrl) {
+          finish(false, "录音可用但识别没成功。如果是没念出声，请再点一次重试；如果重试几次都这样，跟读就只做录音对比、不打分。");
+        } else {
+          finish(false, "录音和识别都没有成功，请把上面每一行的说明截图发我。");
+        }
+      }
+
+      function finish(ok, message) {
+        verdict.className = ok ? "ok" : "no";
+        verdict.style.display = "block";
+        verdict.innerHTML = "<b>" + (ok ? "检测通过" : "需要注意") + "</b>" + message;
+        runBtn.disabled = false;
+        runBtn.textContent = "再测一次";
+      }
+
+      runBtn.addEventListener("click", run);
+      document.getElementById("playMine").addEventListener("click", () => {
+        if (recordedUrl) new Audio(recordedUrl).play();
+      });
+    </script>
+  </body>
+</html>
